@@ -21,7 +21,7 @@ import "dotenv/config";
 import { createServer } from "node:http";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  createPublicClient, createWalletClient, http, parseAbi, formatUnits, getAddress,
+  createPublicClient, createWalletClient, http, parseAbi, formatUnits, getAddress, decodeEventLog,
 } from "viem";
 
 const RPC = process.env.RPC_URL || "https://rpc-test.qday.info";
@@ -53,6 +53,7 @@ const abi = parseAbi([
   "function currentNonce(address) view returns (uint256)",
   "function settleDigest(uint256, address, uint96, uint256, uint256) view returns (bytes32)",
   "function settleWithSignature((uint256 invoiceId, address payer, uint96 amount, uint256 nonce, uint256 deadline) a, uint8 v, bytes32 r, bytes32 s)",
+  "event InvoiceCreated(uint256 indexed id, address indexed issuer, address indexed payer, uint256 amount, uint64 deliverBy, bytes32 ref)",
   "event InvoiceFunded(uint256 indexed id, address indexed payer, uint256 amount, uint256 totalPaid)",
   "event InvoiceSettled(uint256 indexed id, address indexed issuer, uint256 issuerAmount, uint256 fee)",
 ]);
@@ -79,6 +80,10 @@ async function readBody(req) {
 
 // Decode the x402 X-PAYMENT header: base64(JSON{auth, signature})
 function decodePayment(header) {
+  const hex32 = (x) => {
+    if (typeof x === "string" && x.startsWith("0x")) return x.slice(2).padStart(64, "0");
+    return BigInt(x).toString(16).padStart(64, "0");
+  };
   try {
     const raw = Buffer.from(header, "base64").toString("utf8");
     const p = JSON.parse(raw);
@@ -91,8 +96,8 @@ function decodePayment(header) {
         deadline: BigInt(p.auth.deadline),
       },
       v: Number(p.signature.v),
-      r: p.signature.r,
-      s: p.signature.s,
+      r: "0x" + hex32(p.signature.r),
+      s: "0x" + hex32(p.signature.s),
     };
   } catch { return null; }
 }
@@ -128,7 +133,7 @@ const server = createServer(async (req, res) => {
       let id = null;
       for (const l of rcpt.logs) {
         try {
-          const ev = publicClient.decodeEventLog({ abi, data: l.data, topics: l.topics });
+          const ev = decodeEventLog({ abi, data: l.data, topics: l.topics });
           if (ev.eventName === "InvoiceCreated") id = Number(ev.args.id);
         } catch {}
       }
@@ -183,7 +188,7 @@ const server = createServer(async (req, res) => {
         address: FLOW, abi, functionName: "settleDigest",
         args: [pay.auth.invoiceId, pay.auth.payer, pay.auth.amount, pay.auth.nonce, pay.auth.deadline],
       });
-      const ok = await relayer.verifyMessage({ address: pay.auth.payer, message: { raw: digest }, signature: `0x${pay.signature.r.slice(2)}${pay.signature.s.slice(2)}${pay.v.toString(16).padStart(2, "0")}` }).catch(() => false);
+      const ok = await publicClient.verifyHash({ address: pay.auth.payer, hash: digest, signature: `0x${pay.r.slice(2)}${pay.s.slice(2)}${pay.v.toString(16).padStart(2, "0")}` }).catch(() => false);
       if (!ok) return json(res, 402, { error: "signature invalid", accepts: "see GET /invoices/:id" });
       const hash = await relayer.writeContract({
         address: FLOW, abi, functionName: "settleWithSignature",
@@ -191,13 +196,22 @@ const server = createServer(async (req, res) => {
       });
       const rcpt = await publicClient.waitForTransactionReceipt({ hash });
       const inv = await getInvoice(m[1]);
-      const receipt = await publicClient.readContract({ address: FLOW, abi, functionName: "receipts", args: [BigInt(m[1])] });
+      // decode InvoiceFunded from the settle tx logs (receipts() fills only at final settle)
+      let funded = null;
+      for (const l of rcpt.logs) {
+        try {
+          const ev = decodeEventLog({ abi, data: l.data, topics: l.topics });
+          if (ev.eventName === "InvoiceFunded")
+            funded = { payer: ev.args.payer, amount: ev.args.amount.toString(), totalPaid: ev.args.totalPaid.toString() };
+        } catch {}
+      }
       return json(res, 200, {
-        settled: inv.status === "Settled",
+        paid: inv.status === "Funded" || inv.status === "Settled",
+        status: inv.status,
         txHash: hash,
         explorer: `https://explorer-test.qday.info/tx/${hash}`,
         invoice: inv,
-        receipt: { payer: receipt.payer, amount: receipt.amount.toString(), paidAt: Number(receipt.paidAt) },
+        funded,
       });
     }
 
@@ -205,7 +219,7 @@ const server = createServer(async (req, res) => {
     m = url.pathname.match(/^\/invoices\/(\d+)\/receipt$/);
     if (m && req.method === "GET") {
       const r = await publicClient.readContract({ address: FLOW, abi, functionName: "receipts", args: [BigInt(m[1])] });
-      return json(res, 200, { payer: r.payer, amount: r.amount.toString(), paidAt: Number(r.paidAt) });
+      return json(res, 200, { payer: r[0], amount: r[1].toString(), paidAt: Number(r[2]) });
     }
 
     // ---- agent prepaid balance

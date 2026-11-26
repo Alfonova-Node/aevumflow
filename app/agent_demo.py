@@ -43,7 +43,7 @@ domain = extra["domain"]
 types = {"SettleAuth": [
     {"name": "invoiceId", "type": "uint256"},
     {"name": "payer", "type": "address"},
-    {"name": "amount", "type": "uint96"},
+    {"name": "amount", "type": "uint256"},
     {"name": "nonce", "type": "uint256"},
     {"name": "deadline", "type": "uint256"},
 ]}
@@ -62,12 +62,12 @@ print(f"signed SettleAuth: invoice {msg['invoiceId']}, amount {msg['amount']}, n
 # ---- 3. paid retry with X-PAYMENT
 payment = base64.b64encode(json.dumps({
     "auth": {k: (str(v) if isinstance(v, int) else v) for k, v in msg.items()},
-    "signature": {"v": signed["v"], "r": signed["r"], "s": signed["s"]},
+    "signature": {"v": signed["v"], "r": hex(signed["r"]), "s": hex(signed["s"])},
 }).encode()).decode()
 
 r2 = S.post(f"{API}/invoices/{msg['invoiceId']}/settle", headers={"X-PAYMENT": payment})
 print(f"POST settle -> {r2.status_code}")
 out = r2.json()
 print(json.dumps(out, indent=2)[:800])
-if r2.status_code == 200 and out.get("settled"):
-    print(f"\nPAID ON-CHAIN ✓  tx: {out['explorer']}")
+if r2.status_code == 200 and out.get("paid"):
+    print(f"\nPAID ON-CHAIN ✓  status: {out.get('status')}  tx: {out['explorer']}")

@@ -61,7 +61,20 @@ Merchant ──createInvoice──┐
 
 - Chain ID `44005` · RPC `https://rpc-test.qday.info` · Explorer `https://explorer-test.qday.info`
 - tUSD8: `0x456569838f1d43009A91ebA4263147Afd7233483` (6 decimals)
-- AevumFlow: see `deployments/aevum.json` (written by the deploy script)
+- **AevumFlow: `0x940DFb22553e4AC94C2ceA65f2cc8b46229C532c`** ([explorer](https://explorer-test.qday.info/address/0x940DFb22553e4AC94C2ceA65f2cc8b46229C532c))
+
+## Proven end-to-end on Aevum Testnet
+
+| Step | Tx / result |
+|---|---|
+| Operator funds agent's prepaid balance (`depositFor`) | `0x72fb232a6c41736c1764ca7cc52ea8d1ba6ab3f3b7b96b2254b4b91a34fa8a4e` |
+| Merchant creates invoice #1 (1.5 tUSD8) | `0xe1a554b2cfa1289ea294d6a0ec1789b5e4c451a7da31a283c0182a06b1268afe` |
+| Agent `GET /invoices/1` | `402 Payment Required` + EIP-712 requirements |
+| Agent signs `SettleAuth` (no gas, no approval) | off-chain, ~50 ms |
+| Relayer submits `settleWithSignature` | `0x1ba6a61bbf4e32cf3b5eb34bde6776fe8332b18455c1b1b1f9468ec73df47b1d` → invoice **Funded** |
+| Agent pays invoice #2 (1.0 tUSD8) | `0x59b0f51e84e0f60700d1b951aeeb4bd808eea444c3de9811ef9b3fc9a963a407` |
+
+The agent wallet (`0x26D1…6F22`) held **zero tQDAY** for the entire flow — payments cost one signature each.
 
 ## Quick start
 
@@ -86,7 +99,7 @@ Docker: `cd app && docker build -t aevumflow . && docker run -e FLOW_ADDRESS=...
 ## Judging-criteria map
 
 - **Innovation (20):** first-class x402/EIP-712 agent payment primitive on Aevum's native stablecoin; gasless by construction.
-- **Technical quality (15):** Foundry suite (19 tests), replay-protected EIP-712, Shanghai-EVM compliant, legacy tx.
+- **Technical quality (15):** Foundry suite (20 tests), replay-protected EIP-712, Shanghai-EVM compliant, legacy tx.
 - **Real-world utility (15):** invoicing is the universal B2B payment primitive; agents become first-class payers.
 - **Safety & controls (15):** escrow + refund window, fee cap, nonce replay protection, deadline binding, server-side signature verification before relaying.
 - **UX / demo (25 combined):** one `curl` → `402` → one signed retry → on-chain receipt with explorer link.

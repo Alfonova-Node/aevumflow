@@ -31,6 +31,23 @@ contract AevumFlowTest is Test {
         vm.stopPrank();
     }
 
+    function test_DepositFor_FundsAnotherParty() public {
+        vm.prank(stranger);
+        usd.approve(address(flow), type(uint256).max);
+        vm.expectEmit(true, true, false, true, address(flow));
+        emit AevumFlow.Funded(stranger, agent, 1_000e6);
+        vm.prank(stranger);
+        flow.depositFor(agent, 1_000e6);
+        assertEq(flow.balances(agent), 3_000e6);
+        assertEq(usd.balanceOf(address(flow)), 3_000e6);
+    }
+
+    function test_DepositFor_RevertsOnZeroAddress() public {
+        vm.prank(stranger);
+        vm.expectRevert(AevumFlow.ZeroAddress.selector);
+        flow.depositFor(address(0), 1);
+    }
+
     function _create(uint64 deliverIn) internal returns (uint256 id) {
         vm.prank(issuer);
         id = flow.createInvoice(uint96(AMOUNT), agent, uint64(block.timestamp + deliverIn), keccak256("ORDER-1"));
@@ -96,6 +113,23 @@ contract AevumFlowTest is Test {
         vm.prank(stranger);
         vm.expectRevert(AevumFlow.NonceUsed.selector);
         flow.settleWithSignature(a, v, r, s);
+    }
+
+    function test_nonceProgression_twoConsecutiveRelayedSettles() public {
+        uint256 id1 = _create(1 days);
+        uint256 id2 = _create(1 days);
+        (AevumFlow.SettleAuth memory a1, uint8 v1, bytes32 r1, bytes32 s1) =
+            _sign(AGENT_KEY, id1, agent, uint96(AMOUNT), 0, block.timestamp + 1 hours);
+        vm.prank(stranger);
+        flow.settleWithSignature(a1, v1, r1, s1);
+        // currentNonce advanced — the next suggested nonce is 1, not 0
+        assertEq(flow.currentNonce(agent), 1);
+        (AevumFlow.SettleAuth memory a2, uint8 v2, bytes32 r2, bytes32 s2) =
+            _sign(AGENT_KEY, id2, agent, uint96(AMOUNT), 1, block.timestamp + 1 hours);
+        vm.prank(stranger);
+        flow.settleWithSignature(a2, v2, r2, s2);
+        assertEq(flow.currentNonce(agent), 2);
+        assertEq(flow.paidAmount(id2), AMOUNT);
     }
 
     function test_refund_beforeDeadline() public {

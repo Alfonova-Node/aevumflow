@@ -14,6 +14,7 @@ contract AevumFlow {
     error NotIssuer();
     error NotPayer();
     error ZeroAmount();
+    error ZeroAddress();
     error BadStatus();
     error DeadlineTooSoon();
     error DeadlinePassed();
@@ -71,6 +72,7 @@ contract AevumFlow {
     event InvoiceRefunded(uint256 indexed id, address indexed payer, uint256 amount);
     event InvoiceCanceled(uint256 indexed id);
     event Deposited(address indexed account, uint256 amount);
+    event Funded(address indexed from, address indexed to, uint256 amount);
     event Withdrawn(address indexed account, uint256 amount);
     event FeeUpdated(uint16 feeBps);
     event RelayedSettle(uint256 indexed id, address indexed relayer, address indexed payer);
@@ -190,6 +192,17 @@ contract AevumFlow {
         emit Deposited(msg.sender, amount);
     }
 
+    /// @notice Fund another party's prepaid balance (e.g. an operator topping up
+    ///         an AI agent so the agent never needs tQDAY gas). Caller must have
+    ///         approved this contract for `amount`.
+    function depositFor(address payer, uint256 amount) external nonReentrant {
+        if (payer == address(0)) revert ZeroAddress();
+        if (amount == 0) revert ZeroAmount();
+        _pull(msg.sender, amount);
+        balances[payer] += amount;
+        emit Funded(msg.sender, payer, amount);
+    }
+
     function withdraw(uint256 amount) external nonReentrant {
         if (balances[msg.sender] < amount) revert InsufficientBalance();
         balances[msg.sender] -= amount;
@@ -211,6 +224,7 @@ contract AevumFlow {
         address recovered = ecrecover(digest, v, r, s);
         if (recovered == address(0) || recovered != a.payer) revert BadSignature();
         usedNonces[a.payer][a.nonce] = true;
+        nonces[a.payer] = a.nonce + 1; // monotonic: currentNonce() always yields the next unused nonce
         _fund(a.invoiceId, a.payer, a.amount, false);
         _debit(a.payer, a.amount);
         emit RelayedSettle(a.invoiceId, msg.sender, a.payer);
