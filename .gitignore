@@ -1,0 +1,8 @@
+cache/
+out/
+node_modules/
+broadcast/
+.env
+.env.*
+lib/
+.zksync/

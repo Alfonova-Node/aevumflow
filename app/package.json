@@ -1,0 +1,13 @@
+{
+  "name": "aevumflow-api",
+  "version": "1.0.0",
+  "description": "x402-native invoice payment API on QDay Aevum Testnet",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "viem": "^2.21.0"
+  }
+}
