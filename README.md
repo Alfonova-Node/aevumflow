@@ -73,6 +73,7 @@ Merchant ──createInvoice──┐
 | Agent signs `SettleAuth` (no gas, no approval) | off-chain, ~50 ms |
 | Relayer submits `settleWithSignature` | `0x1ba6a61bbf4e32cf3b5eb34bde6776fe8332b18455c1b1b1f9468ec73df47b1d` → invoice **Funded** |
 | Agent pays invoice #2 (1.0 tUSD8) | `0x59b0f51e84e0f60700d1b951aeeb4bd808eea444c3de9811ef9b3fc9a963a407` |
+| Escrow resolves after `deliverBy` — issuer paid 0.99 tUSD8, 0.01 protocol fee | `0xd78bbb5a93af696e9a926adfa73dcb13acaab80fcfe3771a35cf843f68a2d122` → invoice **Settled** |
 
 The agent wallet (`0x26D1…6F22`) held **zero tQDAY** for the entire flow — payments cost one signature each.
 
